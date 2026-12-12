@@ -1,0 +1,23 @@
+{
+    "name": "Locker",
+    "description": "Track household belongings, warranties, receipts and repairs by room.",
+    "version": "0.1.0",
+    "author": "Carmelo Santana",
+    "license": "MIT",
+    "homepage": "https://github.com/carmelosantana/kanboard-locker",
+    "kanboard_version": ">=1.2.47",
+    "php_version": ">=8.4",
+    "requires": [],
+    "recommends": [
+        {
+            "plugin": "Harbor",
+            "min_version": "2.8.0",
+            "reason": "App launcher and theme"
+        },
+        {
+            "plugin": "Switchboard",
+            "min_version": "1.4.0",
+            "reason": "Find Locker from the command palette"
+        }
+    ]
+}

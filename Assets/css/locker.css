@@ -1,0 +1,27 @@
+.locker {max-width:58rem;margin:1.5rem auto;color:var(--foreground,inherit);overflow-wrap:anywhere}
+.locker .locker-row {display:flex;align-items:center;gap:.75rem;flex-wrap:wrap;margin:.7rem 0}
+.locker .locker-head {justify-content:space-between}
+.locker :is(h1,h2,form,label,button,input) {margin:0;min-width:0;max-width:100%;box-sizing:border-box}
+.locker h1 {font-size:1.65rem;font-weight:650}
+.locker h2 {font-size:1.25rem;font-weight:620}
+.locker :is(time,small,.locker-item span) {font-size:.875rem;color:var(--muted-foreground,inherit)}
+.locker .locker-panel {display:block;border:1px solid var(--border,#bbb);border-radius:var(--radius,.65rem);padding:1.1rem;background:var(--card,Canvas);color:var(--card-foreground,CanvasText);margin:1rem 0}
+.locker .locker-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));align-items:end;gap:.9rem;margin:1rem 0}
+.locker .locker-item {display:grid;align-self:stretch;gap:.4rem;margin:0;text-decoration:none}
+.locker .locker-item:hover {border-color:var(--primary,#267180)}
+.locker .locker-item strong {font-size:1.1rem}
+.locker .locker-item i {float:right}
+.locker .locker-rooms a,.locker .locker-task {display:inline-block;padding:.5rem .9rem;border-radius:1.5rem;background:var(--muted,#e6edf1);color:var(--foreground,#172128);text-decoration:none}
+.locker .locker-rooms a[aria-current=page] {background:var(--primary,#24575e);color:var(--primary-foreground,white)}
+.locker .locker-grid input {display:block;width:100%;margin-top:.25rem}
+.locker .locker-search input {flex:1}
+.locker summary {font-weight:600;cursor:pointer;padding:.3rem 0}
+.locker img {display:block;width:6rem;height:5rem;object-fit:cover;border-radius:.4rem}
+.locker .btn {min-height:2.4rem}
+.locker .locker-row > * {min-width:0}
+@media(max-width:540px){.locker {margin:1rem .5rem}.locker .locker-panel {padding:.8rem}.locker .locker-row {gap:.55rem}}
+.locker .locker-files {align-items:flex-start}
+.locker .locker-files a {display:grid;justify-items:center;text-align:center;gap:.5rem;width:8rem}
+.locker .locker-files i {display:grid;place-items:center;width:6rem;height:5rem;font-size:2rem;background:var(--muted,#e6edf1);color:var(--foreground,#172128);border-radius:.4rem}
+.locker [aria-invalid=true] {border-color:var(--destructive,#ac3022)}
+.locker .alert p {margin:0}
