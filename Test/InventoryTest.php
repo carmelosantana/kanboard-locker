@@ -207,6 +207,45 @@ class InventoryTest extends Base
         self::assertSame(2,(int)$this->model->all($p)[$id]['revision']);
     }
 
+    public function testFailedRowCleanupKeepsTheStoredFile(): void
+    {
+        $p = $this->project;
+        $db = $this->container['db'];
+        $id = $this->model->add($p,self::ITEM,bin2hex(random_bytes(16)));
+        // A row that references the new file makes its deletion fail on every engine.
+        $db->getConnection()->exec('CREATE TABLE locker_test_hold (file_id INT, FOREIGN KEY (file_id) REFERENCES project_has_files(id))');
+        try {
+            $job = new class($this->container) extends ProjectFileEventJob {
+                public bool $hold = true;
+                public function withParams($fileId, $eventName)
+                {
+                    if ($this->hold) {
+                        $this->hold = false;
+                        $this->db->closeTransaction();
+                        $this->db->table('locker_test_hold')->insert(['file_id'=>$fileId]);
+                    }
+                    return parent::withParams($fileId,$eventName);
+                }
+            };
+            $this->container['projectFileEventJob'] = $job;
+            $attach = fn () => $this->model->change($p,$id,1,'photo',[],'held.png',base64_decode(self::PNG));
+            self::assertFalse($attach());
+            self::assertSame(1,(int)$this->model->all($p)[$id]['revision']);
+            $files = $this->container['projectFileModel']->getAll($p);
+            self::assertCount(1,$files);
+            self::assertArrayHasKey($files[0]['path'],$this->objects);
+            self::assertCount(2,$this->objects);
+            $kept = $this->objects;
+            self::assertTrue($attach());
+            self::assertCount(2,$this->container['projectFileModel']->getAll($p));
+            self::assertSame($kept,array_intersect_key($this->objects,$kept));
+            self::assertCount(4,$this->objects);
+            self::assertSame(2,(int)$this->model->all($p)[$id]['revision']);
+        } finally {
+            $db->getConnection()->exec('DROP TABLE locker_test_hold');
+        }
+    }
+
     public function testFailedHistoryWriteDiscardsOnlyTheNewPhotoAndThumbnail(): void
     {
         $p = $this->project;

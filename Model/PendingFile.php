@@ -26,10 +26,18 @@ final class PendingFile extends ProjectFileModel
         }
         // Rollback may have removed the row already. Never emit a destroy event
         // for an upload whose create event was discarded.
+        $row = $this->db->table(self::TABLE)->eq('project_id',$project)->eq('path',$this->paths[0]);
         try {
-            $this->db->table(self::TABLE)->eq('project_id',$project)->eq('path',$this->paths[0])->remove();
+            $row->remove();
+            $gone = !$row->exists();
         } catch (\Throwable $error) {
+            $gone = false;
             $this->logger->error('Locker file row cleanup failed ('.$error::class.')');
+        }
+        if (!$gone) {
+            // A surviving row must keep its objects, or the project lists a file it cannot serve.
+            $this->logger->error('Locker left an unlinked file in project '.$project.' ('.$this->paths[0].')');
+            return;
         }
         foreach ($this->paths as $path) {
             try {
