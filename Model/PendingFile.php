@@ -26,10 +26,9 @@ final class PendingFile extends ProjectFileModel
         }
         // Rollback may have removed the row already. Never emit a destroy event
         // for an upload whose create event was discarded.
-        $row = $this->db->table(self::TABLE)->eq('project_id',$project)->eq('path',$this->paths[0]);
         try {
-            $row->remove();
-            $gone = !$row->exists();
+            $row = $this->db->table(self::TABLE)->eq('project_id',$project)->eq('path',$this->paths[0]);
+            $gone = $row->remove() || !$row->exists();
         } catch (\Throwable $error) {
             $gone = false;
             $this->logger->error('Locker file row cleanup failed ('.$error::class.')');
