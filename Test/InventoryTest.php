@@ -4,6 +4,9 @@ namespace Kanboard\Plugin\Locker\Test;
 use JsonRPC\Exception\AccessDeniedException;
 use JsonRPC\Server;
 use Kanboard\Core\Security\Role;
+use Kanboard\Job\ProjectFileEventJob;
+use Kanboard\Model\ProjectFileModel;
+use Kanboard\Model\TaskModel;
 use Kanboard\Plugin\Locker\Api\Procedure;
 use Kanboard\Plugin\Locker\Model\Inventory;
 use Kanboard\Plugin\Locker\Plugin;
@@ -13,6 +16,7 @@ class InventoryTest extends Base
 {
     private int $project;
     private Inventory $model;
+    private array $objects = [];
 
     protected function setUp(): void
     {
@@ -25,6 +29,14 @@ class InventoryTest extends Base
         };
         (new Plugin($this->container))->initialize();
         $this->model = $this->container['lockerInventory'];
+        $storage = $this->container['objectStorage'];
+        $storage->method('put')->willReturnCallback(function ($path, $data) {
+            $this->objects[$path] = $data;
+        });
+        $storage->method('remove')->willReturnCallback(function ($path) {
+            unset($this->objects[$path]);
+            return true;
+        });
         $this->project = $this->container['projectModel']->create(['name' => 'Home']);
         $this->login('editor', Role::PROJECT_MANAGER);
     }
@@ -40,6 +52,7 @@ class InventoryTest extends Base
     }
 
     private const ITEM = ['name'=>'Mixer','room'=>'Kitchen','price'=>'100.00','warranty'=>'2028-05-19'];
+    private const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 
     public function testRoomMovePreservesEvidenceAndRepair(): void
     {
@@ -107,6 +120,135 @@ class InventoryTest extends Base
         $rpc->getHouseholdItems($this->project);
     }
 
+    public function testReceiptListenerCommitsThenThrows(): void
+    {
+        $this->checkAttachmentListener('receipt','sale.pdf','%PDF-1.4',function () {
+            $this->container['db']->closeTransaction();
+            throw new \RuntimeException('Listener interrupted');
+        });
+    }
+
+    public function testPhotoListenerCancelsWithoutThrowing(): void
+    {
+        $this->checkAttachmentListener('photo','mixer.png',base64_decode(self::PNG),function () {
+            $this->container['db']->cancelTransaction();
+        });
+    }
+
+    private function checkAttachmentListener(string $kind, string $name, string $data, callable $listener): void
+    {
+        $p = $this->project;
+        $id = $this->model->add($p,self::ITEM,bin2hex(random_bytes(16)));
+        $seen = [];
+        $this->dispatcher->addListener(ProjectFileModel::EVENT_CREATE,function ($event) use (&$seen,$id,$listener) {
+            $db = $this->container['db'];
+            $seen[] = [$db->getConnection()->inTransaction(), (int)$event['file']['id'],
+                (int)$db->table('locker_events')->eq('item_id',$id)->eq('revision',2)->findOneColumn('file_id')];
+            $listener();
+        });
+        $attach = fn () => $this->model->change($p,$id,1,$kind,[],$name,$data);
+        self::assertTrue($attach());
+        self::assertFalse($attach());
+        self::assertSame(2,(int)$this->model->all($p)[$id]['revision']);
+        $files = $this->container['projectFileModel']->getAll($p);
+        self::assertCount(1,$files);
+        $file = $files[0];
+        self::assertSame([[false,(int)$file['id'],(int)$file['id']]],$seen);
+        self::assertSame($data,$this->objects[$file['path']]);
+        self::assertCount($kind === 'photo' ? 2 : 1,$this->objects);
+        $history = $this->model->history($p,$id);
+        self::assertSame([$kind,'add'],array_column($history,'kind'));
+        self::assertEquals($file['id'],$history[0]['file']['id']);
+    }
+
+    public function testUnexpectedCommitDuringFileCreationAllowsSameRevisionRetry(): void
+    {
+        $this->checkInterruptedUpload('closeTransaction');
+    }
+
+    public function testUnexpectedRollbackDuringFileCreationAllowsSameRevisionRetry(): void
+    {
+        $this->checkInterruptedUpload('cancelTransaction');
+    }
+
+    private function checkInterruptedUpload(string $operation): void
+    {
+        $p = $this->project;
+        $id = $this->model->add($p,self::ITEM,bin2hex(random_bytes(16)));
+        $job = new class($this->container) extends ProjectFileEventJob {
+            public ?string $interrupt = null;
+            public function withParams($fileId, $eventName)
+            {
+                if ($this->interrupt) {
+                    $this->db->{$this->interrupt}();
+                    $this->interrupt = null;
+                }
+                return parent::withParams($fileId,$eventName);
+            }
+        };
+        $job->interrupt = $operation;
+        $this->container['projectFileEventJob'] = $job;
+        $delivered = [];
+        $this->dispatcher->addListener(ProjectFileModel::EVENT_CREATE,function ($event) use (&$delivered) {
+            $delivered[] = $event['file']['id'];
+        });
+        $attach = fn () => $this->model->change($p,$id,1,'receipt',[],'sale.pdf','%PDF-1.4');
+        self::assertFalse($attach());
+        self::assertSame(1,(int)$this->model->all($p)[$id]['revision']);
+        self::assertSame([],$this->container['projectFileModel']->getAll($p));
+        self::assertSame([],$this->objects);
+        self::assertSame([],$delivered);
+        self::assertSame(['add'],array_column($this->model->history($p,$id),'kind'));
+        self::assertTrue($attach());
+        $file = $this->container['projectFileModel']->getAll($p)[0];
+        self::assertSame([$file['id']],$delivered);
+        self::assertSame([$file['path']=>'%PDF-1.4'],$this->objects);
+        self::assertEquals($file['id'],$this->model->history($p,$id)[0]['file']['id']);
+        self::assertSame(2,(int)$this->model->all($p)[$id]['revision']);
+    }
+
+    public function testFailedHistoryWriteDiscardsOnlyTheNewPhotoAndThumbnail(): void
+    {
+        $p = $this->project;
+        $db = $this->container['db'];
+        $id = $this->model->add($p,self::ITEM,bin2hex(random_bytes(16)));
+        $attach = fn ($rev) => $this->model->change($p,$id,$rev,'photo',[],'same.png',base64_decode(self::PNG));
+        self::assertTrue($attach(1));
+        $original = $this->objects;
+        $db->table('locker_events')->insert(['item_id'=>$id,'revision'=>3,'happened'=>time(),
+            'kind'=>'edit','summary'=>'Reserved revision']);
+        self::assertFalse($attach(2));
+        self::assertSame($original,$this->objects);
+        self::assertCount(1,$this->container['projectFileModel']->getAll($p));
+        self::assertSame(2,(int)$this->model->all($p)[$id]['revision']);
+        $db->table('locker_events')->eq('item_id',$id)->eq('revision',3)->remove();
+        self::assertTrue($attach(2));
+        self::assertCount(4,$this->objects);
+    }
+
+    public function testRepairNotificationsRunIndependentlyAfterLinking(): void
+    {
+        $p = $this->project;
+        $id = $this->model->add($p,self::ITEM,bin2hex(random_bytes(16)));
+        $seen = [];
+        $db = $this->container['db'];
+        $this->dispatcher->addListener(TaskModel::EVENT_CREATE_UPDATE,function () use (&$seen,$db) {
+            $seen[] = $db->getConnection()->inTransaction();
+            $db->closeTransaction();
+            throw new \RuntimeException('Listener interrupted');
+        });
+        $this->dispatcher->addListener(TaskModel::EVENT_CREATE,function ($event) use (&$seen,$db,$id) {
+            $seen[] = $db->getConnection()->inTransaction();
+            $seen[] = (int)$event['task']['id'];
+            $seen[] = (int)$db->table('locker_events')->eq('item_id',$id)->eq('kind','repair')->findOneColumn('task_id');
+            $db->cancelTransaction();
+        });
+        self::assertTrue($this->model->change($p,$id,1,'repair'));
+        $task = $this->model->history($p,$id)[0]['repair']['id'];
+        self::assertSame([false,false,$task,$task],$seen);
+        self::assertFalse($this->model->change($p,$id,2,'repair'));
+    }
+
     public function testListenerCommitsThenFails(): void
     {
         $p = $this->project;
@@ -130,10 +272,15 @@ class InventoryTest extends Base
         $p = $this->project;
         $m = $this->model;
         $id = $m->add($p,self::ITEM,bin2hex(random_bytes(16)));
+        $notifications = 0;
+        $this->dispatcher->addListener(TaskModel::EVENT_CREATE,function () use (&$notifications) {
+            $notifications++;
+        });
         $this->container['hook']->on('model:task:creation:aftersave', function () {
             $this->container['db']->cancelTransaction();
         });
         self::assertFalse($m->change($p,$id,1,'repair'));
+        self::assertSame(0,$notifications);
         self::assertSame([], $m->all($p)[$id]['repairs']);
         $this->container['db']->table('locker_events')->eq('item_id',$id)
             ->update(['kind'=>'starting','happened'=>time()-600]);

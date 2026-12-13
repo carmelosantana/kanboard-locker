@@ -136,6 +136,14 @@ final class Inventory extends Base
         return $existing();
     }
 
+    private function claim(int $project, int $id, int $revision, bool $archived): bool
+    {
+        $claim = $this->db->getConnection()->prepare('UPDATE locker_items SET revision=revision+1
+            WHERE id=? AND project_id=? AND revision=? AND archived=?');
+        $claim->execute([$id,$project,$revision,(int)$archived]);
+        return $claim->rowCount() === 1;
+    }
+
     public function change(int $project, int $id, int $revision, string $kind, array $data=[],
         string $filename='', string $content=''): bool
     {
@@ -143,19 +151,17 @@ final class Inventory extends Base
             || !$this->allowed($project,$kind) || ($kind === 'edit' && $this->errors($data))) {
             return false;
         }
+        if ($kind === 'receipt' || $kind === 'photo') {
+            return $this->attach($project,$id,$revision,$kind,$filename,$content);
+        }
         $pdo = $this->db->getConnection();
         $pdo->beginTransaction();
         try {
-            // Reserve this revision before creating a native file or task.
-            $claim = $pdo->prepare('UPDATE locker_items SET revision=revision+1
-                WHERE id=? AND project_id=? AND revision=? AND archived=?');
-            $claim->execute([$id,$project,$revision,(int)($kind === 'restore')]);
-            if ($claim->rowCount() !== 1) {
+            if (!$this->claim($project,$id,$revision,$kind === 'restore')) {
                 return false;
             }
             $row = $this->db->table('locker_items')->eq('id',$id);
             $old = $row->findOne();
-            $task = $file = null;
             $updates = [];
             switch ($kind) {
                 case 'edit':
@@ -187,26 +193,17 @@ final class Inventory extends Base
                             return false;
                         }
                     }
-                    // Synchronous Kanboard task listeners may commit the current transaction.
+                    // Kanboard's by-reference task hooks still run during creation.
                     // Reserve the repair first so another tab cannot start a second one.
                     if (!$this->record($id,$revision+1,'starting','Repair requested')) {
                         return false;
                     }
                     return $this->startRepair($project,$id,$revision+1,$old['name']);
-                default:
-                    if (!$this->validFile($kind,$filename,$content)) {
-                        return false;
-                    }
-                    $file = $this->projectFileModel->uploadContent($project,$filename,$content,false);
-                    if (!$file) {
-                        return false;
-                    }
-                    $summary = ucfirst($kind).' attached';
             }
             if ($updates && !$this->db->table('locker_items')->eq('id',$id)->update($updates)) {
                 return false;
             }
-            if (!$this->record($id,$revision+1,$kind,$summary,$task,$file)) {
+            if (!$this->record($id,$revision+1,$kind,$summary)) {
                 return false;
             }
             $this->db->closeTransaction();
@@ -218,13 +215,52 @@ final class Inventory extends Base
         }
     }
 
+    private function attach(int $project, int $id, int $revision, string $kind, string $filename, string $content): bool
+    {
+        if (!$this->validFile($kind,$filename,$content)
+            || !$this->db->table('locker_items')->eq('project_id',$project)->eq('id',$id)
+                ->eq('archived',0)->eq('revision',$revision)->exists()) {
+            return false;
+        }
+        $events = new NativeEvents($this->container);
+        $upload = $events->files();
+        $pdo = $this->db->getConnection();
+        $committed = false;
+        $pdo->beginTransaction();
+        try {
+            // Detect even a commit followed by a new transaction. Leave the revision
+            // untouched until the native upload returns in our original transaction.
+            $pdo->exec('SAVEPOINT locker_upload');
+            $file = $upload->uploadContent($project,$filename,$content,false);
+            if (!$file || !$pdo->inTransaction() || $pdo->exec('RELEASE SAVEPOINT locker_upload') === false
+                || !$this->claim($project,$id,$revision,false)
+                || !$this->record($id,$revision+1,$kind,ucfirst($kind).' attached',file:$file)) {
+                return false;
+            }
+            $committed = $pdo->commit();
+        } catch (\Throwable $error) {
+            $this->logger->warning('Locker upload interrupted for item '.$id.' ('.$error::class.')');
+            return false;
+        } finally {
+            if (!$committed) {
+                $this->db->cancelTransaction();
+                $upload->discard($project);
+            }
+        }
+        if ($committed) {
+            $events->deliver();
+        }
+        return $committed;
+    }
+
     private function startRepair(int $project, int $id, int $revision, string $name): bool
     {
         // Core listeners can commit, roll back or throw after creating the task.
         // A returned ID alone does not establish that either record survived.
         $reference = 'locker-'.bin2hex(random_bytes(16));
+        $events = new NativeEvents($this->container);
         try {
-            $this->taskCreationModel->create([
+            $events->tasks()->create([
                 'project_id'=>$project, 'title'=>'Repair '.$name, 'reference'=>$reference,
             ]);
         } catch (\Throwable $error) {
@@ -242,6 +278,7 @@ final class Inventory extends Base
             return false;
         }
         $this->db->closeTransaction();
+        $events->deliver();
         return true;
     }
 
