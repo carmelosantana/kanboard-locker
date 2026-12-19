@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A second request that repeats installation now skips existing tables.
+
 ## 0.1.0 — 2026-12-13
 
 - Track household items by project and room with purchase price, warranty dates and history.

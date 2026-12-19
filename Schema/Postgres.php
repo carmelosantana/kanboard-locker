@@ -5,7 +5,7 @@ const VERSION = 1;
 
 function version_1(\PDO $pdo): void
 {
-    $pdo->exec('CREATE TABLE locker_items (
+    $pdo->exec('CREATE TABLE IF NOT EXISTS locker_items (
         id SERIAL PRIMARY KEY,
         project_id INTEGER NOT NULL,
         request_key CHAR(32) NOT NULL,
@@ -18,7 +18,7 @@ function version_1(\PDO $pdo): void
         UNIQUE(project_id,request_key),
         FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
     )');
-    $pdo->exec('CREATE TABLE locker_events (
+    $pdo->exec('CREATE TABLE IF NOT EXISTS locker_events (
         item_id INTEGER NOT NULL,
         revision INTEGER NOT NULL,
         happened INTEGER NOT NULL,
