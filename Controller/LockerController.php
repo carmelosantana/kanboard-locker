@@ -36,8 +36,7 @@ final class LockerController extends BaseController
         $history = $id ? $inventory->history($project,$id) : [];
         $canEdit = $inventory->allowed($project,'edit') && !$archived;
         $manager = $inventory->allowed($project,'archive');
-        $canRepair = $canEdit && $this->helper->projectRole->canCreateTaskInColumn($project,$this->columnModel->getFirstColumnId($project))
-            && $this->helper->user->hasProjectAccess('TaskCreationController','save',$project)
+        $canRepair = $canEdit && $inventory->allowed($project,'repair')
             && !array_intersect(['Open','Pending'],array_column($current['repairs'] ?? [],'status'));
         $canAttach = $canEdit && $this->helper->user->hasProjectAccess('ProjectFileController','save',$project);
         $projectId = $project;
@@ -61,8 +60,6 @@ final class LockerController extends BaseController
         $kind = $field('kind');
         $upload = in_array($kind,['photo','receipt'],true);
         if (!$this->request->isPost() || !$this->lockerInventory->allowed($project,$kind)
-            || ($kind === 'repair' && !$this->helper->projectRole->canCreateTaskInColumn($project,$this->columnModel->getFirstColumnId($project)))
-            || ($kind === 'repair' && !$this->helper->user->hasProjectAccess('TaskCreationController','save',$project))
             || ($upload && !$this->helper->user->hasProjectAccess('ProjectFileController','save',$project))) {
             throw new AccessForbiddenException();
         }

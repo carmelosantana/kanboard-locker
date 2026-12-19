@@ -1,0 +1,52 @@
+{
+    "plugin": "Locker",
+    "version": "0.2.0",
+    "tools": [
+        {
+            "name": "locker_read",
+            "title": "Locker household items",
+            "description": "List or search the household belongings a Kanboard project keeps in Locker, or get one item with its history. An item has a room, price, warranty end date, recent repairs and a history of moves, receipts and photos by name. Use it to answer when a warranty ends or where something is. Any member of the project may read, viewers included. File contents are not returned.",
+            "profiles": ["full"],
+            "readTokens": true,
+            "annotations": {"readOnlyHint": true},
+            "argumentSchemas": {
+                "project_id": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+                "item_id": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+                "query": {"type": "string", "maxLength": 120, "description": "Part of a name or room."},
+                "room": {"type": "string", "maxLength": 80, "description": "The exact room."},
+                "archived": {"type": "boolean", "description": "List archived items instead of active ones."},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 50, "description": "Items or history entries per page. Default 25."},
+                "offset": {"type": "integer", "minimum": 0, "maximum": 1000000, "description": "The next_offset of the previous page."}
+            },
+            "actions": [
+                {"name": "list", "handler": "listItems", "params": {"required": ["project_id"], "optional": ["query", "room", "archived", "limit", "offset"]}, "errors": []},
+                {"name": "get", "handler": "getItem", "params": {"required": ["project_id", "item_id"], "optional": ["limit", "offset"]}, "errors": []}
+            ]
+        },
+        {
+            "name": "locker_write",
+            "title": "Locker item changes",
+            "description": "Add or update a household item in a Kanboard project's Locker, start a repair, which creates a Kanboard task (start_repair), archive an item or restore it. Project members may add, update and repair. Only project managers may archive and restore. One repair can be open per item. Photos and receipts are attached by a person in Locker.",
+            "profiles": ["full"],
+            "annotations": {"readOnlyHint": false},
+            "argumentSchemas": {
+                "project_id": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+                "item_id": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+                "revision": {"type": "integer", "minimum": 1, "maximum": 2147483647, "description": "The item's revision from your last read."},
+                "name": {"type": "string", "maxLength": 120},
+                "room": {"type": "string", "maxLength": 80},
+                "price": {"type": "string", "maxLength": 15, "description": "Plain number such as 49.99, no currency. Empty clears it."},
+                "warranty": {"type": "string", "maxLength": 10, "description": "Last day of coverage, YYYY-MM-DD. Empty clears it."},
+                "request_key": {"type": "string", "maxLength": 64, "description": "Any text unique to this add. Repeating it returns the same item."}
+            },
+            "actions": [
+                {"name": "add", "handler": "addItem", "params": {"required": ["project_id", "name", "room"], "optional": ["price", "warranty", "request_key"]}, "errors": []},
+                {"name": "update", "handler": "updateItem", "params": {"required": ["project_id", "item_id", "revision"], "optional": ["name", "room", "price", "warranty"]}, "errors": []},
+                {"name": "start_repair", "handler": "startRepair", "params": {"required": ["project_id", "item_id", "revision"], "optional": []}, "errors": []},
+                {"name": "archive", "handler": "archiveItem", "params": {"required": ["project_id", "item_id", "revision"], "optional": []}, "errors": []},
+                {"name": "restore", "handler": "restoreItem", "params": {"required": ["project_id", "item_id", "revision"], "optional": []}, "errors": []}
+            ]
+        }
+    ],
+    "errors": {}
+}

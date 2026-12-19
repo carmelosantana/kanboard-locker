@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0 — 2026-12-19
+
+- Agents can look up, add, update and archive items and start repairs over MCP with `locker_read` and `locker_write`. Needs McpServer 0.7.0.
+- A second request that repeats installation now skips existing tables.
+
 ## 0.1.0 — 2026-12-13
 
 - Track household items by project and room with purchase price, warranty dates and history.
