@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 — Unreleased
+## 0.2.0 — 2026-12-19
 
 - Agents can look up, add, update and archive items and start repairs over MCP with `locker_read` and `locker_write`. Needs McpServer 0.7.0.
 - A second request that repeats installation now skips existing tables.
