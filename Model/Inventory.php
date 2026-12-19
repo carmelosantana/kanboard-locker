@@ -17,7 +17,11 @@ final class Inventory extends Base
         return match ($action) {
             'read' => !empty($role),
             'archive', 'restore' => $role === Role::PROJECT_MANAGER,
-            'edit', 'add', 'repair', 'photo', 'receipt' => in_array($role, [Role::PROJECT_MANAGER,Role::PROJECT_MEMBER], true),
+            'edit', 'add', 'photo', 'receipt' => in_array($role, [Role::PROJECT_MANAGER,Role::PROJECT_MEMBER], true),
+            // A repair also creates a task in the first column.
+            'repair' => $this->allowed($project, 'edit')
+                && $this->helper->projectRole->canCreateTaskInColumn($project, $this->columnModel->getFirstColumnId($project))
+                && $this->helper->user->hasProjectAccess('TaskCreationController', 'save', $project),
             default => false,
         };
     }

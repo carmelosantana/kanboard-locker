@@ -1,7 +1,7 @@
 {
     "name": "Locker",
     "description": "Track household belongings, warranties, receipts and repairs by room.",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "author": "Carmelo Santana",
     "license": "MIT",
     "homepage": "https://github.com/carmelosantana/kanboard-locker",
@@ -18,6 +18,11 @@
             "plugin": "Switchboard",
             "min_version": "1.4.0",
             "reason": "Find Locker from the command palette"
+        },
+        {
+            "plugin": "McpServer",
+            "min_version": "0.7.0",
+            "reason": "Lets agents look up belongings and start repairs"
         }
     ]
 }
